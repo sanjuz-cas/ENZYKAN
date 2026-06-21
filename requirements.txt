@@ -1,0 +1,14 @@
+# Core scientific stack used across all scripts (src/run_pilot_full.py, run_pilot_v2.py)
+numpy>=1.26,<3.0
+pandas>=2.0,<3.1
+scikit-learn>=1.5,<2.0
+
+# Needed only for the ESM-2 embedding scripts (src/EnzyKAN_colab_v4.py, EnzyKAN_colab_v4b_load_embeddings.py)
+torch>=2.0
+fair-esm>=2.0.0
+
+# Note on scikit-learn API drift:
+#   sklearn removed the `multi_class` argument from LogisticRegression in
+#   newer releases. All scripts in this repo were last verified against
+#   scikit-learn 1.8 / 1.9; if you hit a TypeError on LogisticRegression(),
+#   check your installed sklearn version against this pin.

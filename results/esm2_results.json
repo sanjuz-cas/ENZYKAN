@@ -1,0 +1,19 @@
+{
+  "embedding_model": "esm2_t33_650M_UR50D",
+  "embedding_dim": 1280,
+  "n_sequences": 9386,
+  "cv_folds": 5,
+  "results": {
+    "logreg": {"macro_f1_mean": 0.747, "macro_f1_std": 0.018, "accuracy_mean": 0.808, "accuracy_std": 0.014},
+    "mlp": {"macro_f1_mean": 0.750, "macro_f1_std": 0.009, "accuracy_mean": 0.823, "accuracy_std": 0.009},
+    "hgb": {"macro_f1_mean": 0.629, "macro_f1_std": 0.008, "accuracy_mean": 0.750, "accuracy_std": 0.007},
+    "sinekan_learnable": {"macro_f1_mean": 0.716, "macro_f1_std": 0.023, "accuracy_mean": 0.788, "accuracy_std": 0.019}
+  },
+  "per_fold": {
+    "logreg":  [{"acc":0.832,"f1":0.776},{"acc":0.794,"f1":0.736},{"acc":0.816,"f1":0.758},{"acc":0.801,"f1":0.742},{"acc":0.795,"f1":0.726}],
+    "mlp":     [{"acc":0.831,"f1":0.758},{"acc":0.810,"f1":0.737},{"acc":0.824,"f1":0.756},{"acc":0.816,"f1":0.742},{"acc":0.832,"f1":0.757}],
+    "hgb":     [{"acc":0.749,"f1":0.628},{"acc":0.738,"f1":0.620},{"acc":0.762,"f1":0.642},{"acc":0.750,"f1":0.623},{"acc":0.752,"f1":0.630}],
+    "sinekan_learnable": [{"acc":0.793,"f1":0.712},{"acc":0.757,"f1":0.678},{"acc":0.814,"f1":0.750},{"acc":0.782,"f1":0.722},{"acc":0.792,"f1":0.720}]
+  },
+  "source": "Run by user on Kaggle GPU notebook using EnzyKAN_colab_v4b_load_embeddings.py"
+}

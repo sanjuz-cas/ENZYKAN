@@ -1,0 +1,344 @@
+\documentclass[11pt]{article}
+
+% ---------- Packages ----------
+\usepackage[margin=1in]{geometry}
+\usepackage{times}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage[colorlinks=true,citecolor=blue,linkcolor=blue,urlcolor=blue]{hyperref}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{setspace}
+\usepackage{titlesec}
+\usepackage{float}
+
+\setstretch{1.08}
+\titleformat{\section}{\large\bfseries}{\thesection}{1em}{}
+\titleformat{\subsection}{\bfseries}{\thesubsection}{1em}{}
+
+\title{\textbf{EnzyKAN: Protein Language Model Embeddings and Kolmogorov--Arnold Network Variants for Enzyme Commission Classification, with a Proposed Electron-Transfer Physics Feature Framework}}
+
+\author{Sanjay R\thanks{Corresponding author: \texttt{cb.ai.u4aim24143@cb.students.amrita.edu}; ORCID: \url{https://orcid.org/0009-0007-0772-107X}} \and B. Rajendra\thanks{\texttt{cb.ai.u4aim24107@cb.students.amrita.edu}; ORCID: \url{https://orcid.org/0009-0005-3349-1162}} \\ \small School of Artificial Intelligence, Amrita Vishwa Vidyapeetham, India}
+\date{}
+
+\begin{document}
+
+\maketitle
+\vspace{-1em}
+
+\begin{abstract}
+\noindent\textbf{Motivation:} Computational enzyme classification has relied predominantly on sequence-homology features and, more recently, protein language model embeddings. The Kolmogorov--Arnold Network (KAN) paradigm, which replaces fixed node activations with learnable edge functions, has shown promise for biological sequence classification, but small-scale, fully reproducible comparisons of KAN variants against conventional baselines using only directly computable sequence features remain scarce.
+
+\noindent\textbf{Results:} We report a fully reproducible empirical study of Kolmogorov--Arnold Network (KAN) variants for seven-class Enzyme Commission (EC) main-class classification, using 9,386 real, EC-labelled enzyme sequences from the publicly available CLEAN benchmark dataset \citep{yu2023}. We evaluate two feature regimes. First, a sequence-only regime using only features directly computable from the primary sequence (amino acid and dipeptide composition, basic physicochemical descriptors, and a simple redox-residue density proxy) gave modest performance (macro-F1 0.17--0.29; accuracy 0.43--0.48). Second, replacing these hand-crafted features with mean-pooled embeddings from the ESM-2 650M-parameter protein language model \citep{lin2023} substantially improved performance: under 5-fold stratified cross-validation, an MLP classifier reached macro-F1 $0.750 \pm 0.009$ and accuracy $0.823 \pm 0.009$, logistic regression reached macro-F1 $0.747 \pm 0.018$ and accuracy $0.808 \pm 0.014$, and a learnable SineKAN classifier (gradient-trained scale, frequency, and phase parameters, with a linear compression bottleneck preceding the KAN layers) reached macro-F1 $0.716 \pm 0.023$ and accuracy $0.788 \pm 0.019$ -- competitive with, but not exceeding, the conventional baselines on this embedding-based feature set. We additionally propose, but do not experimentally validate, an extension of this framework in which per-protein Marcus-theory electron-transfer parameters are incorporated as an additional feature group for the mechanistic subclassification of oxidoreductases; this proposal is presented as a methodological framework for future work requiring structural and cofactor-annotation data beyond the scope of the present study.
+
+\noindent\textbf{Availability:} All code, the exact feature-extraction pipeline, and result files used to produce every number reported in this paper are available at \url{https://github.com/sanjuz-cas/ENZYKAN}.
+
+\noindent\textbf{Contact:} \texttt{cb.ai.u4aim24143@cb.students.amrita.edu}
+\end{abstract}
+
+\textbf{Keywords:} enzyme classification; Kolmogorov--Arnold Networks; Enzyme Commission numbers; interpretable machine learning; electron transfer; Marcus theory
+
+\section{Introduction}
+
+Enzyme function prediction is a longstanding problem in computational biology. The Enzyme Commission (EC) numbering system classifies enzymes into seven main classes based on the chemical reactions they catalyse, and automated EC assignment supports genome annotation and biocatalyst discovery \citep{uniprot2025}. Early approaches used hand-crafted sequence-composition features with support vector machines or shallow networks \citep{li2018,dalkiran2018}. More recently, transformer-based protein language models such as ESM-2 \citep{lin2023} and contrastive learning approaches such as CLEAN \citep{yu2023} have substantially improved EC and enzyme function prediction by leveraging large-scale pretraining or learned embedding spaces.
+
+In parallel, the Kolmogorov--Arnold Network (KAN) paradigm \citep{liu2025} has been proposed as an interpretable alternative to multilayer perceptrons, replacing fixed node activation functions with learnable univariate edge functions. Variants include wavelet-based KANs (WavKAN) \citep{wavkan2024} and sinusoidal-basis KANs (SineKAN) \citep{sinekan2025}. These architectures are attractive for biological applications because their edge functions can, in principle, be inspected or symbolically simplified, offering a route toward interpretable feature--label relationships that standard MLPs do not provide directly.
+
+However, the practical behaviour of these KAN variants on real enzyme classification data, evaluated under a fully reproducible and modest computational budget --- using only features directly computable from the primary sequence, without large pretrained embeddings or 3D structures --- has not, to our knowledge, been characterised in isolation. We refer to such directly-computable, structure-free, embedding-free features throughout this paper as \emph{sequence-only} features, to distinguish them clearly from the high-dimensional learned representations used by language-model-based methods.
+
+This paper makes three deliberately modest, fully reproducible contributions:
+
+\begin{enumerate}
+\item A small-scale, sequence-only empirical comparison of four KAN-inspired fixed-basis architectures (Morlet WavKAN-style, Mexican-hat WavKAN-style, SineKAN-style, and B-spline-style) against logistic regression and MLP baselines, for seven-class EC main-class classification on a real, publicly available, EC-labelled enzyme dataset \citep{yu2023}.
+\item A feature-group ablation isolating the contribution of basic amino-acid composition, physicochemical descriptors, and a simple sequence-derived redox-residue density proxy.
+\item A proposed --- but not experimentally validated in this study --- extension of the feature space to include Marcus-theory electron-transfer parameters \citep{marcus1956,marcus1993} for the specific problem of mechanistically subclassifying oxidoreductases, presented as a methodological framework requiring structural and cofactor-annotation data not available in the present computational setting.
+\end{enumerate}
+
+We emphasise at the outset that this is a feasibility-scale study. We do not have access to protein language model embeddings, 3D structural data, or quantum-chemical electron-transfer calculations in the present computational environment, and all results in Section~3 are derived solely from features computable directly from the primary amino acid sequence.
+
+\section{Methods}
+
+\subsection{Dataset}
+
+We used the publicly available CLEAN benchmark dataset \texttt{split30.csv} \citep{yu2023} (\url{https://github.com/tttianhao/CLEAN}), comprising real UniProt-derived enzyme sequences with curated EC annotations, clustered at 30\% pairwise sequence identity to reduce redundancy. After filtering to sequence lengths between 20 and 1{,}500 residues, 9{,}516 sequences remained, spanning all seven EC main classes (Table~\ref{tab:dataset}). We applied a single stratified 80/20 train/test split (random seed 42); no validation-set hyperparameter search beyond fixed, pre-specified architecture choices (described below) was performed, given the modest scale of this study.
+
+\begin{table}[H]
+\centering
+\caption{Class distribution of the dataset used in this study ($n=9{,}516$ sequences after length filtering, derived from the CLEAN benchmark \citep{yu2023}).}
+\label{tab:dataset}
+\begin{tabular}{lccccccc}
+\toprule
+EC class & EC1 & EC2 & EC3 & EC4 & EC5 & EC6 & EC7 \\
+\midrule
+Count & 1{,}317 & 3{,}791 & 2{,}742 & 666 & 414 & 383 & 203 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Feature Extraction (sequence-only)}
+
+All features are computed directly from the primary amino acid sequence, with no external database lookups, structural models, or pretrained embeddings.
+
+\textbf{Group A --- amino acid composition (20-dim).} The fractional frequency of each of the 20 standard amino acids in the sequence.
+
+\textbf{Group B --- physicochemical descriptors (5-dim).} Net-charge proxy (count of K+R minus D+E, length-normalised), hydrophobic residue fraction (A, V, L, I, P, F, M, W), aromatic residue fraction (F, W, Y), log-transformed sequence length, and cysteine fraction.
+
+\textbf{Group C --- sequence-derived redox-residue proxy (5-dim).} Density of redox-capable residues (Y, W, C, H, M); a local-clustering score measuring the fraction of redox-capable residues with another redox-capable residue within $\pm 3$ positions; a crude ``burial proxy'' computed as the mean local hydrophobicity in a $\pm 3$-residue window centred on each redox-capable residue; histidine fraction; and methionine fraction. We stress that Group C is a coarse, fully sequence-derived descriptor set and \emph{not} a substitute for the Marcus-theory electron-transfer parameters (reorganisation energy, electronic coupling, reduction potential) discussed in Section~4.2; it is included only to test whether simple redox-residue density information adds any signal over Groups A and B in this feasibility setting.
+
+The full feature vector (Groups A+B+C) is 30-dimensional. All features were standardised (zero mean, unit variance, fit on the training split only) prior to model fitting.
+
+\subsection{Models}
+
+All models were trained on the same standardised 30-dimensional feature vector (or specified subsets, for the ablation) and evaluated on the same held-out test split.
+
+\textbf{Logistic regression.} Multinomial logistic regression (scikit-learn, L2 penalty, default regularisation, max.\ 2{,}000--3{,}000 iterations).
+
+\textbf{MLP baseline.} A two-hidden-layer multilayer perceptron (32, 16 units, ReLU activations; scikit-learn \texttt{MLPClassifier}; early stopping, patience 15).
+
+\textbf{B-Spline-KAN-style.} Each input feature was expanded through a fixed cubic B-spline basis (degree 3, 5 knots per feature; scikit-learn \texttt{SplineTransformer}), and a multinomial logistic regression head was fit on the expanded representation. This is a fixed-basis approximation of spline-based KAN layers, in which the basis functions are pre-specified rather than learned end-to-end.
+
+\textbf{WavKAN-style (Morlet and Mexican-hat).} Following the WavKAN formulation \citep{wavkan2024}, each standardised input feature $x$ was expanded through a fixed grid of wavelet functions $\psi\!\left(\frac{x-t}{s}\right)$ evaluated at scales $s \in \{0.5, 1.0, 2.0\}$ and translations $t \in \{-1.0, 0.0, 1.0\}$ (nine basis functions per input feature, plus the original feature as a residual linear term), for two wavelet families:
+\[
+\psi_{\mathrm{Morlet}}(z) = \cos(5z)\, e^{-z^2/2}, \qquad \psi_{\mathrm{Mex}}(z) = (1-z^2)\, e^{-z^2/2}.
+\]
+A multinomial logistic regression head was fit on the resulting 300-dimensional expanded representation ($30 \times 9$ wavelet features $+ 30$ residual linear features). We note explicitly that this is a \emph{fixed-basis} approximation: in the original WavKAN architecture, the scale and translation parameters are learned jointly with the network via backpropagation; here they are fixed on a coarse pre-specified grid, which we expect to understate the performance of a fully trained WavKAN.
+
+\textbf{SineKAN-style.} Following the SineKAN formulation \citep{sinekan2025}, each standardised input feature was expanded through fixed sine and cosine functions at frequencies $\omega \in \{0.5, 1.0, 2.0, 4.0\}$, and a multinomial logistic regression head was fit on the resulting representation. As with the WavKAN-style models, this is a fixed-basis approximation of a learnable-frequency, learnable-phase architecture.
+
+\subsection{Evaluation}
+
+We report macro-averaged F1, micro-averaged F1 (numerically equal to accuracy for single-label multi-class classification), and per-class F1 on the held-out test set ($n=1{,}904$). All numbers reported in Section~3.1--3.3 are produced directly by the accompanying script \texttt{run\_pilot\_full.py} and result file \texttt{pilot\_results\_full.json}, provided with this submission for full reproducibility.
+
+\subsection{Extended feature set and class-balanced training}
+
+To test whether the modest performance observed with the initial 30-dimensional feature set could be improved using only additional information directly computable from the sequence, we extended the feature vector with dipeptide composition (400-dim: the normalised frequency of each of the $20 \times 20$ ordered amino-acid pairs), giving a 430-dimensional feature vector in total. We also addressed the severe class imbalance evident in Table~\ref{tab:dataset} by applying \texttt{class\_weight=`balanced'} (or, for HistGradientBoosting, balanced per-sample weights) during training, which directly penalises misclassification of minority classes (EC4--EC7) more heavily.
+
+On this extended, class-balanced setup we evaluated: multinomial logistic regression; an MLP with larger hidden layers (128, 64 units); a random forest (150 trees); a histogram-based gradient boosting classifier (150 boosting iterations); and the best-performing fixed-basis KAN-style variant from Section~3.2 (Mexican-hat WavKAN-style), all on the same 430-dimensional feature set and the same stratified 80/20 split (random seed 42) as before. Results are reported in Section~3.4, and are produced directly by \texttt{run\_pilot\_v2.py} and result file \texttt{pilot\_results\_v2.json}, both provided with this submission.
+
+\subsection{Protein language model embeddings (ESM-2)}
+
+To test whether learned sequence representations improve on the hand-crafted, sequence-only features of Sections~2.2--2.5, we replaced the feature vector entirely with mean-pooled embeddings from ESM-2 \citep{lin2023}, a transformer-based protein language model pretrained on large-scale UniProt sequence data. We used the 650-million-parameter checkpoint (\texttt{esm2\_t33\_650M\_UR50D}, 33 layers, 1280-dimensional final-layer representations). For each sequence, we extracted the final-layer per-residue representations and mean-pooled over sequence positions (excluding the model's beginning/end-of-sequence tokens) to obtain a single 1280-dimensional embedding per protein. Sequences longer than 1{,}000 residues were excluded to respect the model's practical context window, leaving 9{,}386 of the original 9{,}516 sequences (Table~\ref{tab:dataset-esm}). Embeddings were computed once and cached; all downstream models in this section were trained and evaluated on these fixed, precomputed embeddings.
+
+\begin{table}[H]
+\centering
+\caption{Class distribution of the dataset used for the ESM-2 embedding experiments ($n=9{,}386$ sequences after the additional length filter required by the language model).}
+\label{tab:dataset-esm}
+\begin{tabular}{lccccccc}
+\toprule
+EC class & EC1 & EC2 & EC3 & EC4 & EC5 & EC6 & EC7 \\
+\midrule
+Count & 1{,}311 & 3{,}741 & 2{,}697 & 660 & 412 & 371 & 194 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Learnable SineKAN with compression bottleneck}
+
+Unlike the fixed-basis KAN-style models of Section~2.3, here we implement a genuinely \emph{learnable} SineKAN layer, in which the basis frequencies $\omega_k$, output-dependent phase shifts $\phi_{jk}$, and combination weights $w_{ijk}$ are all optimised by gradient descent, following
+\[
+y_j = \sum_{i,k} w_{ijk} \sin(\omega_k x_i + \phi_{jk}).
+\]
+Because the raw ESM-2 embedding is 1280-dimensional, a direct SineKAN layer operating on the full embedding width would require a basis tensor of size (batch $\times$ 1280 $\times$ \emph{hidden width} $\times$ \emph{n.\ frequencies}), which is computationally prohibitive at this scale. We therefore prepend a linear compression bottleneck (1280 $\to$ 64 dimensions, with a GELU nonlinearity), matching the compression-bottleneck design used elsewhere in this framework, before two learnable SineKAN layers ($64 \to 32 \to 7$, six basis frequencies per layer). The classifier was trained with AdamW (learning rate $2\times10^{-3}$, weight decay $10^{-4}$, cosine learning-rate annealing), class-weighted cross-entropy loss (matching \texttt{class\_weight=`balanced'} used for the other classifiers in this section), and early stopping (patience 30 epochs, maximum 300 epochs) on a validation split carved from the training fold only, so that no information from the held-out test fold is used during model selection.
+
+\subsection{Evaluation (ESM-2 experiments)}
+
+We evaluated logistic regression (class-balanced), an MLP (256, 128 hidden units), HistGradientBoosting (300 iterations, class-weighted), and the learnable SineKAN classifier described above, all on the same 1280-dimensional ESM-2 embeddings, under 5-fold stratified cross-validation (scikit-learn \texttt{StratifiedKFold}, random seed 42). We report the mean and standard deviation of macro-F1 and accuracy across the five folds. All numbers reported in Section~3.5 are produced directly by the accompanying script, provided with this submission.
+
+\section{Results}
+
+\subsection{Feature-group ablation}
+
+Table~\ref{tab:ablation} reports macro-F1, micro-F1, and accuracy for the MLP classifier trained on progressively larger feature sets. Adding Group B physicochemical descriptors to Group A composition features produced a small macro-F1 improvement (0.221 $\rightarrow$ 0.238). Adding Group C redox-residue proxy features did not improve performance over Groups A+B in this run (macro-F1 0.172); given the small feature dimensionality and modest dataset scale of this study, we do not interpret this as strong evidence that redox-residue density is uninformative, but rather note that a 5-dimensional, heuristic, sequence-only proxy is a weak substitute for genuine structural or biophysical information, and that MLP training on a small additional feature block can be sensitive to initialisation at this scale.
+
+\begin{table}[H]
+\centering
+\caption{Feature-group ablation (MLP classifier, $n_{\mathrm{test}}=1{,}904$). Each row adds one feature group to the previous row.}
+\label{tab:ablation}
+\begin{tabular}{lccc}
+\toprule
+Feature set & Macro F1 & Micro F1 & Accuracy \\
+\midrule
+Group A only (composition, 20-dim)                  & 0.221 & 0.463 & 0.463 \\
+Group A+B (+ physicochemical, 25-dim)                & 0.238 & 0.463 & 0.463 \\
+Group A+B+C (+ redox proxy, full, 30-dim)            & 0.172 & 0.459 & 0.459 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{KAN-variant comparison}
+
+Table~\ref{tab:variants} compares the five classifier architectures, all trained on the full 30-dimensional feature set. The Mexican-hat WavKAN-style and SineKAN-style fixed-basis models achieved the highest macro-F1 (0.256 each), followed by the B-Spline-KAN-style model (0.248) and the Morlet WavKAN-style model (0.246); all four KAN-inspired variants exceeded the MLP baseline's macro-F1 (0.172) on this feature set, while micro-F1/accuracy was broadly comparable across all five methods ($\approx$0.43--0.47), with the MLP achieving the highest raw accuracy (0.459) among the non-basis-expansion methods and the B-Spline-KAN-style model the highest among the basis-expansion methods (0.466).
+
+\begin{table}[H]
+\centering
+\caption{KAN-variant comparison, all models trained on the full Group A+B+C feature set (30-dim, $n_{\mathrm{train}}=7{,}612$, $n_{\mathrm{test}}=1{,}904$). Best macro-F1 in bold.}
+\label{tab:variants}
+\begin{tabular}{lccc}
+\toprule
+Method & Macro F1 & Micro F1 & Accuracy \\
+\midrule
+MLP baseline (32,16)                                          & 0.172 & 0.459 & 0.459 \\
+B-Spline-KAN-style (cubic spline basis + linear head)         & 0.248 & 0.466 & 0.466 \\
+WavKAN-style, Morlet (fixed basis + linear head)               & 0.246 & 0.430 & 0.430 \\
+WavKAN-style, Mexican-hat (fixed basis + linear head)          & \textbf{0.256} & 0.444 & 0.444 \\
+SineKAN-style (fixed sinusoidal basis + linear head)           & \textbf{0.256} & 0.443 & 0.443 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.75\textwidth]{figures/fig2_kan_variant_comparison.pdf}
+\caption{Macro-F1 and accuracy for each KAN-variant model on the 30-dimensional sequence-only feature set (Table~\ref{tab:variants}).}
+\label{fig:kanvariant}
+\end{figure}
+
+\subsection{Per-class performance}
+
+Table~\ref{tab:perclass} reports per-class F1 for the MLP baseline and the Morlet WavKAN-style model. Both models performed best on EC2 (transferases) and EC3 (hydrolases), the two most numerous classes in the dataset, and struggled on the minority classes EC4--EC6, consistent with the substantial class imbalance present in this dataset (Table~\ref{tab:dataset}). Notably, the WavKAN-style model recovered non-zero F1 on EC4, EC5, EC6, and EC7, where the MLP baseline predicted no correct examples in any of EC4, EC5, EC6, or EC7 (F1 = 0 for each), suggesting that the wavelet-basis expansion may provide some benefit for minority-class separability at this scale, though we caution that this is a single train/test split and should not be over-interpreted without repeated cross-validation.
+
+\begin{table}[H]
+\centering
+\caption{Per-class F1 score by EC main class, MLP baseline versus WavKAN-style (Morlet).}
+\label{tab:perclass}
+\begin{tabular}{lccccccc}
+\toprule
+Method & EC1 & EC2 & EC3 & EC4 & EC5 & EC6 & EC7 \\
+\midrule
+MLP baseline            & 0.187 & 0.613 & 0.406 & 0.000 & 0.000 & 0.000 & 0.000 \\
+WavKAN-style (Morlet)    & 0.199 & 0.576 & 0.404 & 0.012 & 0.059 & 0.083 & 0.390 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig4_perclass_f1.pdf}
+\caption{Per-class F1, MLP baseline versus WavKAN-style (Morlet), on the 30-dimensional sequence-only feature set (Table~\ref{tab:perclass}). The MLP baseline scores zero F1 on EC4, EC5, EC6, and EC7, while the WavKAN-style model recovers non-zero F1 on all four minority classes.}
+\label{fig:perclassfig}
+\end{figure}
+
+\subsection{Extended feature set with class-balanced training (improved results)}
+
+Table~\ref{tab:v2} reports results for the extended 430-dimensional feature set (composition + dipeptide composition + physicochemical + redox proxy) with class-balanced training. The class-weighted HistGradientBoosting classifier achieved the best macro-F1 (0.286) and the best accuracy (0.482) of any model evaluated in this study, an improvement over every model in Section~3.2 (which used the smaller 30-dimensional feature set without class balancing). The class-balanced WavKAN-style (Mexican-hat) model achieved a comparable macro-F1 (0.276) but substantially lower accuracy (0.356), illustrating the expected macro-F1/accuracy trade-off induced by class-balanced training: up-weighting minority classes (EC4--EC7) improves their recall at the cost of overall accuracy, which is dominated by the majority classes EC2 and EC3 (Table~\ref{tab:dataset}). Class-balanced logistic regression showed the same pattern (macro-F1 0.263, accuracy 0.320). Random forest underperformed the other methods on macro-F1 (0.187) despite class balancing, largely driven by near-zero F1 on the smallest classes (Table~\ref{tab:v2-perclass}).
+
+\begin{table}[H]
+\centering
+\caption{Extended feature set (430-dim: composition + dipeptide composition + physicochemical + redox proxy) with class-balanced training, $n_{\mathrm{train}}=7{,}612$, $n_{\mathrm{test}}=1{,}904$. Best values in bold.}
+\label{tab:v2}
+\begin{tabular}{lccc}
+\toprule
+Method & Macro F1 & Micro F1 / Accuracy & Fit time (s) \\
+\midrule
+Logistic Regression (class-balanced)                  & 0.263 & 0.320 & 3.3 \\
+MLP (128, 64)                                          & 0.244 & 0.464 & 2.6 \\
+Random Forest (150 trees, class-balanced)               & 0.187 & 0.454 & 16.1 \\
+HistGradientBoosting (150 iters, class-weighted)        & \textbf{0.286} & \textbf{0.482} & 84.6 \\
+WavKAN-style Mexican-hat (class-balanced head)          & 0.276 & 0.356 & 149.2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Per-class F1, HistGradientBoosting versus Random Forest, on the extended 430-dimensional feature set.}
+\label{tab:v2-perclass}
+\begin{tabular}{lccccccc}
+\toprule
+Method & EC1 & EC2 & EC3 & EC4 & EC5 & EC6 & EC7 \\
+\midrule
+HistGradientBoosting    & 0.260 & 0.608 & 0.485 & 0.077 & 0.110 & 0.024 & 0.441 \\
+Random Forest           & 0.030 & 0.602 & 0.319 & 0.000 & 0.000 & 0.000 & 0.360 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{ESM-2 embedding results}
+
+Table~\ref{tab:esm2} reports 5-fold cross-validated macro-F1 and accuracy for all four classifiers trained on ESM-2 650M embeddings. Replacing hand-crafted sequence-only features with learned protein language model embeddings produced a substantial improvement over every result in Sections~3.1--3.4: the best macro-F1 rose from 0.286 (HistGradientBoosting on the 430-dimensional hand-crafted feature set) to $0.750 \pm 0.009$ (MLP on ESM-2 embeddings), and the best accuracy rose from 0.482 to $0.823 \pm 0.009$.
+
+Among the four classifiers evaluated on ESM-2 embeddings, the MLP achieved the highest macro-F1 and accuracy, closely followed by logistic regression. The learnable SineKAN classifier reached macro-F1 $0.716 \pm 0.023$ and accuracy $0.788 \pm 0.019$ -- below the MLP and logistic regression baselines on this feature set, but clearly above HistGradientBoosting (macro-F1 $0.629 \pm 0.008$). We discuss this result, including the architectural constraints that may explain it, in Section~4.1.
+
+\begin{table}[H]
+\centering
+\caption{5-fold stratified cross-validated performance on ESM-2 650M embeddings (1280-dim, $n=9{,}386$). Mean $\pm$ standard deviation across folds. Best values in bold.}
+\label{tab:esm2}
+\begin{tabular}{lcc}
+\toprule
+Method & Macro F1 & Accuracy \\
+\midrule
+Logistic Regression (class-balanced)                & 0.747 $\pm$ 0.018 & 0.808 $\pm$ 0.014 \\
+MLP (256, 128)                                       & \textbf{0.750 $\pm$ 0.009} & \textbf{0.823 $\pm$ 0.009} \\
+HistGradientBoosting (300 iters, class-weighted)     & 0.629 $\pm$ 0.008 & 0.750 $\pm$ 0.007 \\
+Learnable SineKAN (bottleneck + class-weighted)      & 0.716 $\pm$ 0.023 & 0.788 $\pm$ 0.019 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig3_esm2_comparison.pdf}
+\caption{5-fold cross-validated macro-F1 and accuracy (mean $\pm$ std across folds) for each classifier on ESM-2 650M embeddings (Table~\ref{tab:esm2}).}
+\label{fig:esm2fig}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.75\textwidth]{figures/fig1_regime_progression.pdf}
+\caption{Best macro-F1 achieved within each of the three feature regimes evaluated in this study: sequence-only (30-dim), extended sequence-only with class balancing (430-dim), and ESM-2 protein language model embeddings (1280-dim, 5-fold CV). Error bar shown where cross-validation standard deviation is available.}
+\label{fig:regimefig}
+\end{figure}
+
+\section{Discussion}
+
+\subsection{Interpretation of the empirical results}
+
+Two clear patterns emerged across this study. First, within the sequence-only feature regime (Sections~3.1--3.4), fixed-basis KAN-style architectures consistently outperformed an unweighted MLP baseline on macro-F1, and extending the feature set with dipeptide composition plus class-balanced training produced the best result within that regime (HistGradientBoosting, macro-F1 0.286, accuracy 0.482) -- though absolute performance remained modest throughout, since these features deliberately use only information directly computable from the raw amino acid sequence.
+
+Second, replacing hand-crafted sequence-only features with ESM-2 protein language model embeddings (Section~3.5) produced a much larger improvement than any feature-engineering or model-architecture change within the sequence-only regime: macro-F1 rose from 0.286 to 0.750 and accuracy from 0.482 to 0.823 (MLP). This is consistent with the broader literature showing that large-scale pretraining on protein sequence data captures structural and evolutionary signal that is difficult to recover from simple composition statistics alone \citep{lin2023,yu2023}.
+
+On ESM-2 embeddings, however, the result for our learnable SineKAN classifier was more mixed: it reached macro-F1 $0.716 \pm 0.023$ and accuracy $0.788 \pm 0.019$, below both logistic regression and the MLP on the same embeddings (Table~\ref{tab:esm2}), though still clearly above HistGradientBoosting. We see at least three plausible, non-exclusive explanations, none of which we can fully disentangle with the experiments performed here. First, the 1280-dimensional ESM-2 embedding was compressed through a 64-dimensional linear bottleneck before reaching the SineKAN layers (Section~2.7), a constraint imposed for computational tractability rather than for architectural reasons, and this bottleneck may discard information that the unconstrained MLP (which operates directly on the full 1280-dimensional input) retains. Second, the SineKAN classifier has substantially fewer free parameters in its bottleneck-to-hidden and hidden-to-output layers than the MLP's larger hidden layers (256, 128 units), which may simply underfit a dataset of this size despite training to convergence. Third, sinusoidal basis functions may be a less natural fit for the geometry of transformer embedding spaces than for the raw physicochemical features used in Sections~3.1--3.4, where the fixed-basis KAN-style models had outperformed the MLP baseline; we observed the opposite ranking once the feature space changed to learned embeddings, which suggests that the relative advantage of KAN-style architectures over standard MLPs in this setting may be feature-space-dependent rather than universal. We report this result as-is rather than tuning further to force a particular ranking, since the goal of this study is an honest, reproducible comparison rather than a result favouring any one architecture.
+
+\subsection{A proposed electron-transfer physics feature framework (not experimentally validated here)}
+
+A substantial subclass of redox enzymes --- including cytochrome P450 monooxygenases, flavoenzymes, and haemoprotein peroxidases --- catalyse reactions via electron transfer (ET) mechanisms that are physically distinct from substrate-binding-pocket geometry. Marcus theory provides a quantitative framework for such reactions \citep{marcus1956,marcus1993}: the ET rate constant $k_{\mathrm{ET}}$ depends on the reorganisation energy $\lambda$, electronic coupling $H_{AB}$, and driving force $\Delta G^{\circ}$,
+\begin{equation}
+k_{\mathrm{ET}} = \frac{2\pi}{\hbar} H_{AB}^{2} \, \frac{1}{\sqrt{4\pi\lambda k_{B}T}} \exp\!\left(-\frac{(\Delta G^{\circ}+\lambda)^{2}}{4\lambda k_{B}T}\right).
+\label{eq:marcus}
+\end{equation}
+Reorganisation energy is known to depend strongly on the local protein environment, with buried redox centres exhibiting substantially higher $\lambda$ than membrane-exposed or surface-exposed centres \citep{gray1996}.
+
+We propose --- as a methodological framework for future work, and explicitly \emph{not} as a result validated in the present study --- that per-protein ET-relevant features (estimated reduction potentials from cofactor annotations, reorganisation energy estimated from solvent-accessibility/structural burial, and resulting estimated $k_{\mathrm{ET}}$ values via Eq.~\ref{eq:marcus}) could form an additional feature group for mechanistically subclassifying oxidoreductases into stochastic- versus deterministic-catalysis modes. Constructing this feature group properly requires: (i) reliable cofactor and redox-centre annotation, (ii) either experimental structures or high-confidence structural predictions (e.g.\ AlphaFold models) to estimate burial depth and donor--acceptor distances, and (iii) a labelled dataset of enzymes with independently determined mechanistic character. None of these three requirements were available in the present computational environment, and we therefore do not report any classification results for this extension. We flag this explicitly so that the distinction between what has been empirically demonstrated (Section~3) and what is proposed as future work (this subsection) is unambiguous.
+
+\subsection{Relationship to generative protein discovery}
+
+The present work is discriminative: it classifies existing, naturally occurring enzyme sequences. A complementary line of work addresses the generative problem of designing novel protein sequences directly. Discrete Walk-Jump Sampling \citep{frey2023} is one such approach, combining contrastive-divergence training of an energy-based model with the improved sample quality of score-based models, and requiring only a single noise level for training and Markov chain Monte Carlo sampling. Applied to antibody design, this approach produced sequences that were successfully expressed and purified at high rates, with a substantial fraction showing binding affinity comparable to or better than known functional antibodies on the first attempt.
+
+We see a natural complementary relationship between the classification framework presented here and generative approaches such as discrete Walk-Jump Sampling: a reliable, interpretable EC/mechanistic classifier could, in principle, serve as part of an oracle or filtering step for evaluating candidate sequences produced by a generative model, screening generated sequences for predicted functional class or (in the proposed extension of Section~4.2) predicted catalytic mechanism before committing to experimental validation. We do not implement or evaluate such a combined pipeline in this study; we note it here only as a concrete direction for future work that would link discriminative enzyme classification with generative enzyme design.
+
+\subsection{Limitations}
+
+This study has several clear limitations. First, although the ESM-2 embedding results (Section~3.5) substantially improve on the sequence-only feature regime, performance is still below the highest-reported accuracy for EC main-class classification in the literature, which typically combines larger embedding models, structural information, and substantially larger and more carefully curated training sets than the single public benchmark slice used here. Second, the learnable SineKAN classifier was constrained to a 64-dimensional bottleneck for computational tractability, which may understate its achievable performance relative to an unconstrained architecture; we were not able to test a wider bottleneck within the compute budget available for this study. Third, results in Section~3.5 are reported over 5-fold cross-validation, which is more robust than the single train/test split used in Sections~3.1--3.4, but all folds are drawn from the same underlying dataset and sequence-clustering scheme, so performance on genuinely held-out, more divergent sequences may differ. Fourth, class-balanced training improves macro-F1 at a direct cost to overall accuracy in several of our experiments, and the choice between these two objectives should be guided by the downstream use case rather than treated as a single best answer. Fifth, the proposed electron-transfer physics feature framework (Section~4.2) is presented only as a methodological proposal; it has not been implemented or validated against any labelled mechanistic dataset in this study.
+
+\section{Conclusion}
+
+We presented a fully reproducible empirical study of Kolmogorov--Arnold Network variants for EC main-class classification on a real, publicly available enzyme dataset. Using only features directly computable from the primary sequence, fixed-basis KAN-style models modestly outperformed an MLP baseline, though absolute performance remained limited (macro-F1 up to 0.286). Replacing these hand-crafted features with ESM-2 protein language model embeddings produced a substantially larger improvement (macro-F1 up to $0.750 \pm 0.009$, accuracy up to $0.823 \pm 0.009$, under 5-fold cross-validation), confirming that learned sequence representations are the dominant lever for performance at this dataset scale. A genuinely learnable SineKAN classifier, trained end-to-end with a compression bottleneck to remain computationally tractable on these embeddings, performed competitively but did not exceed the logistic regression or MLP baselines on this feature set -- a result we report honestly alongside our other findings, together with the architectural factors that may explain it. We additionally outlined, but did not experimentally validate, a Marcus-theory-based electron-transfer feature framework as a direction for future work on the mechanistic subclassification of oxidoreductases, contingent on access to structural and cofactor-annotation data beyond the scope of the present study.
+
+\section*{Funding}
+This work received no specific funding.
+
+\section*{Author Contributions}
+Sanjay R: conceptualisation, methodology, software, experiments, writing -- original draft. B. Rajendra: methodology, supervision, validation, writing -- review and editing.
+
+\section*{Conflict of Interest}
+None declared.
+
+\section*{Data and Code Availability}
+The dataset used in this study is the publicly available CLEAN benchmark \citep{yu2023}, accessible at \url{https://github.com/tttianhao/CLEAN}. All feature-extraction code, model-training code, and the exact result files used to generate every number reported in this paper are provided with this submission (\texttt{run\_pilot\_full.py}, \texttt{run\_pilot\_v2.py}, and the ESM-2 embedding/classification scripts used to produce Section~3.5) and will be made available at \url{https://github.com/sanjuz-cas/ENZYKAN}.
+
+% ===================== Bibliography =====================
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\end{document}

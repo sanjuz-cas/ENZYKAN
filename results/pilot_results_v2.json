@@ -1,0 +1,84 @@
+{
+  "dataset": {
+    "name": "CLEAN split30.csv",
+    "n_total": 9516,
+    "n_train": 7612,
+    "n_test": 1904,
+    "feature_dim": 430,
+    "class_counts": {
+      "1": 1317,
+      "2": 3791,
+      "3": 2742,
+      "4": 666,
+      "5": 414,
+      "6": 383,
+      "7": 203
+    }
+  },
+  "model_comparison": [
+    {
+      "method": "Logistic Regression (class-balanced)",
+      "macro_f1": 0.2629,
+      "micro_f1": 0.3199,
+      "accuracy": 0.3199,
+      "fit_seconds": 3.3
+    },
+    {
+      "method": "MLP (128,64)",
+      "macro_f1": 0.2441,
+      "micro_f1": 0.4638,
+      "accuracy": 0.4638,
+      "fit_seconds": 2.6
+    },
+    {
+      "method": "Random Forest (300 trees, class-balanced)",
+      "macro_f1": 0.1872,
+      "micro_f1": 0.4538,
+      "accuracy": 0.4538,
+      "fit_seconds": 16.1
+    },
+    {
+      "method": "HistGradientBoosting (300 iters, weighted)",
+      "macro_f1": 0.2863,
+      "micro_f1": 0.4816,
+      "accuracy": 0.4816,
+      "fit_seconds": 84.6
+    },
+    {
+      "method": "WavKAN-style Mexican-hat (class-balanced head)",
+      "macro_f1": 0.2758,
+      "micro_f1": 0.3561,
+      "accuracy": 0.3561,
+      "fit_seconds": 149.2
+    }
+  ],
+  "per_class_f1": {
+    "classes": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "hist_gb": [
+      0.2595,
+      0.6083,
+      0.485,
+      0.0769,
+      0.1099,
+      0.0241,
+      0.4407
+    ],
+    "random_forest": [
+      0.0295,
+      0.6018,
+      0.3188,
+      0.0,
+      0.0,
+      0.0,
+      0.36
+    ]
+  }
+}

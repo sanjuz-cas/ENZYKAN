@@ -1,0 +1,97 @@
+{
+  "dataset": {
+    "n_total": 9516,
+    "n_train": 7612,
+    "n_test": 1904,
+    "class_counts": {
+      "1": 1317,
+      "2": 3791,
+      "3": 2742,
+      "4": 666,
+      "5": 414,
+      "6": 383,
+      "7": 203
+    }
+  },
+  "feature_ablation": [
+    {
+      "method": "Group A only (composition)",
+      "macro_f1": 0.2205,
+      "micro_f1": 0.4632,
+      "accuracy": 0.4632
+    },
+    {
+      "method": "Group A+B (composition + physicochemical)",
+      "macro_f1": 0.2378,
+      "micro_f1": 0.4627,
+      "accuracy": 0.4627
+    },
+    {
+      "method": "Group A+B+C (full, incl. redox proxy)",
+      "macro_f1": 0.1722,
+      "micro_f1": 0.459,
+      "accuracy": 0.459
+    }
+  ],
+  "kan_variants": [
+    {
+      "method": "MLP baseline",
+      "macro_f1": 0.1722,
+      "micro_f1": 0.459,
+      "accuracy": 0.459
+    },
+    {
+      "method": "B-Spline-KAN-style (cubic spline basis + linear head)",
+      "macro_f1": 0.2477,
+      "micro_f1": 0.4664,
+      "accuracy": 0.4664
+    },
+    {
+      "method": "WavKAN-style, Morlet (fixed basis + linear head)",
+      "macro_f1": 0.2462,
+      "micro_f1": 0.4301,
+      "accuracy": 0.4301
+    },
+    {
+      "method": "WavKAN-style, Mexican-hat (fixed basis + linear head)",
+      "macro_f1": 0.2559,
+      "micro_f1": 0.4443,
+      "accuracy": 0.4443
+    },
+    {
+      "method": "SineKAN-style (fixed sinusoidal basis + linear head)",
+      "macro_f1": 0.2556,
+      "micro_f1": 0.4433,
+      "accuracy": 0.4433
+    }
+  ],
+  "per_class_f1": {
+    "classes": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "mlp": [
+      0.1866,
+      0.6128,
+      0.4057,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "wavkan_morlet": [
+      0.1991,
+      0.5761,
+      0.404,
+      0.0118,
+      0.0594,
+      0.0833,
+      0.3896
+    ]
+  }
+}
